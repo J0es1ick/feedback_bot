@@ -1,0 +1,5 @@
+/bot.token
+/recipient.json
+/.recipient-*
+/feedback-bot.exe
+/dist/
