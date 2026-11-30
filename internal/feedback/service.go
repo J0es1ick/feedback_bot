@@ -1,4 +1,3 @@
-// Package feedback owns the rules for accepting and delivering customer feedback.
 package feedback
 
 import (
@@ -23,7 +22,6 @@ type Message struct {
 	Argument  string
 }
 
-// ErrUnavailable indicates a definitive rejection of this delivery.
 var ErrUnavailable = errors.New("получатель или сообщение недоступны")
 
 type Messenger interface {
@@ -51,7 +49,6 @@ const (
 	ready  = "Этот чат подключён для получения отзывов."
 )
 
-// Handle processes one message at a time in polling order.
 func (s *Service) Handle(ctx context.Context, msg Message) error {
 	if s.recipient == 0 {
 		if msg.Action != Start || s.pairKey == "" || msg.Argument != s.pairKey {
@@ -83,7 +80,6 @@ func (s *Service) Handle(ctx context.Context, msg Message) error {
 
 func (s *Service) notify(ctx context.Context, chatID int64, text string) error {
 	err := s.messenger.Notify(ctx, chatID, text)
-	// A closed customer chat must not cause an already delivered review to be replayed.
 	if errors.Is(err, ErrUnavailable) {
 		return nil
 	}

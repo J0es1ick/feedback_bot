@@ -1,4 +1,3 @@
-// Package telegram adapts Telegram's HTTP API and updates to the feedback use case.
 package telegram
 
 import (
