@@ -10,15 +10,37 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"time"
 
 	"feedbackbot/internal/feedback"
+	"feedbackbot/internal/proxy"
 )
 
 type Client struct {
 	endpoint string
 	http     *http.Client
+	managed  bool
 }
+
+// Via fixes the route for the lifetime of one poller, including all outgoing messages.
+func Via(token string, route proxy.Route) (*Client, error) {
+	c := New(token)
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	if route.Kind != "direct" {
+		u, err := url.Parse(route.Address)
+		if err != nil {
+			return nil, errors.New("неверный адрес прокси")
+		}
+		t.Proxy = http.ProxyURL(u)
+	}
+	c.http.Transport = t
+	c.managed = true
+	return c, nil
+}
+
+func (c *Client) Close() { c.http.CloseIdleConnections() }
 
 func New(token string) *Client {
 	return &Client{
@@ -73,6 +95,9 @@ func (c *Client) call(ctx context.Context, method string, args any, result any) 
 		}
 		if reply.Code != 0 {
 			status = reply.Code
+		}
+		if c.managed && (status == 0 || status == 407 || status == 502 || status == 503 || status == 504) {
+			return proxy.ErrNetwork
 		}
 		switch status {
 		case 401, 404:
