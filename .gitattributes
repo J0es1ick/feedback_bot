@@ -1,0 +1,2 @@
+# Preserve CRLF in the Git blob so source ZIPs also work with Windows cmd.exe.
+/start.cmd -text
