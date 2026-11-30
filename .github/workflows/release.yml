@@ -2,13 +2,35 @@ name: Windows release
 on:
   push:
     tags: ['v*']
+    branches: ['build/v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build (for example v1.1.0)
+        required: true
+        type: string
 permissions:
   contents: write
 jobs:
   windows:
     runs-on: windows-latest
     steps:
+      - name: Select release tag
+        id: version
+        shell: pwsh
+        env:
+          REQUESTED_TAG: ${{ inputs.tag }}
+        run: |
+          $tag = switch ($env:GITHUB_EVENT_NAME) {
+            workflow_dispatch { $env:REQUESTED_TAG }
+            push { $env:GITHUB_REF_NAME -creplace '^build/', '' }
+          }
+          if ($tag -cnotmatch '^v[0-9][0-9A-Za-z.+_-]*$') { throw 'Expected a version tag such as v1.1.0' }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "RELEASE_TAG=$tag" >> $env:GITHUB_ENV
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ steps.version.outputs.tag }}
       - uses: actions/setup-go@v5
         with:
           go-version: stable
@@ -30,17 +52,17 @@ jobs:
           go build -trimpath -ldflags="-s -w" -o (Join-Path $env:TDLIB_TEST_DIR 'feedback-bot.exe') ./cmd/feedback-bot
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item start.cmd,setup-proxy.cmd,README.md -Destination $env:TDLIB_TEST_DIR
-          $archive = "feedback-bot-$env:GITHUB_REF_NAME-windows-x64.zip"
+          $archive = "feedback-bot-$env:RELEASE_TAG-windows-x64.zip"
           Compress-Archive -Path "$env:TDLIB_TEST_DIR/*" -DestinationPath $archive
       - name: Publish release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $archive = "feedback-bot-$env:GITHUB_REF_NAME-windows-x64.zip"
-          gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY *> $null
+          $archive = "feedback-bot-$env:RELEASE_TAG-windows-x64.zip"
+          gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release upload $env:GITHUB_REF_NAME $archive --repo $env:GITHUB_REPOSITORY --clobber
+            gh release upload $env:RELEASE_TAG $archive --repo $env:GITHUB_REPOSITORY --clobber
           } else {
-            gh release create $env:GITHUB_REF_NAME $archive --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes
+            gh release create $env:RELEASE_TAG $archive --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes
           }
