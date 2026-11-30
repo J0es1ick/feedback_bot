@@ -9,14 +9,24 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"slices"
 	"syscall"
 
 	"feedbackbot/internal/feedback"
 	"feedbackbot/internal/local"
+	"feedbackbot/internal/mtproto"
+	"feedbackbot/internal/proxy"
 	"feedbackbot/internal/telegram"
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "-setup-proxy" {
+		if err := setupProxy("."); err != nil {
+			log.Print(err)
+			os.Exit(1)
+		}
+		return
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	if err := run(ctx); err != nil && !errors.Is(err, context.Canceled) {
@@ -35,11 +45,6 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	client := telegram.New(token)
-	name, err := client.Username(ctx)
-	if err != nil {
-		return err
-	}
 	var pairKey string
 	if recipient == 0 {
 		var secret [24]byte
@@ -47,8 +52,52 @@ func run(ctx context.Context) error {
 			return err
 		}
 		pairKey = base64.RawURLEncoding.EncodeToString(secret[:])
-		fmt.Printf("Для привязки откройте личную ссылку в Telegram с аккаунта получателя и нажмите «Старт». Сохраните ссылку в тайне.\nhttps://t.me/%s?start=%s\n\n", name, pairKey)
 	}
-	fmt.Printf("Ссылка для заказчиков после настройки: https://t.me/%s\nДля остановки нажмите Ctrl+C.\n", name)
-	return client.Poll(ctx, feedback.New(client, settings, recipient, pairKey))
+	var announced bool
+	load := func() (proxy.Config, error) { return proxy.Load(settings.Dir) }
+	return proxy.Serve(ctx, load, func(ctx context.Context, r proxy.Route) error {
+		var messenger feedback.Messenger
+		var poll func(context.Context, telegram.Handler) error
+		var name string
+		if r.Kind == "mtproto" {
+			client, username, err := mtproto.Open(ctx, settings.Dir, token, r)
+			if err != nil {
+				cfg, _ := load()
+				if len(cfg.Routes) > 1 && slices.Contains(cfg.Routes, r) && !errors.Is(err, context.Canceled) {
+					return fmt.Errorf("%w: %v", proxy.ErrNetwork, err)
+				}
+				return err
+			}
+			defer client.Close()
+			name, messenger = username, client
+			poll = func(ctx context.Context, h telegram.Handler) error { return client.Poll(ctx, h) }
+		} else {
+			client, err := telegram.Via(token, r)
+			if err != nil {
+				return err
+			}
+			defer client.Close()
+			name, err = client.Username(ctx)
+			if err != nil {
+				return err
+			}
+			messenger, poll = client, client.Poll
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		recipient, err := settings.Recipient()
+		if err != nil {
+			return err
+		}
+		if !announced {
+			if recipient == 0 {
+				fmt.Printf("Для привязки откройте личную ссылку с аккаунта получателя и нажмите «Старт».\nhttps://t.me/%s?start=%s\n\n", name, pairKey)
+			}
+			fmt.Printf("Ссылка для заказчиков: https://t.me/%s\nДля остановки нажмите Ctrl+C.\n", name)
+			announced = true
+		}
+		log.Printf("Бот подключён (%s)", r.Kind)
+		return poll(ctx, feedback.New(messenger, settings, recipient, pairKey))
+	})
 }

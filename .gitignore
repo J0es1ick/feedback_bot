@@ -3,3 +3,9 @@
 /.recipient-*
 /feedback-bot.exe
 /dist/
+/proxy.txt
+/telegram-api.json
+/.tdlib/
+/tdjson-x64.dll
+/.tdlib-*
+/.setup-*
