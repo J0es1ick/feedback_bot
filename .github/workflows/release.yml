@@ -1,0 +1,46 @@
+name: Windows release
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - name: Prepare Windows package
+        shell: pwsh
+        run: |
+          $stage = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'feedback-bot')
+          $url = 'https://github.com/AlexXanderGrib/prebuilt-tdlib/releases/download/0.1.8.71-f10611e/tdjson-x64.dll'
+          Invoke-WebRequest $url -OutFile (Join-Path $stage 'tdjson-x64.dll')
+          "TDLIB_TEST_DIR=$($stage.FullName)" >> $env:GITHUB_ENV
+      - name: Test the release DLL and build
+        shell: pwsh
+        run: |
+          go test -count=1 ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go vet ./...
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go build -trimpath -ldflags="-s -w" -o (Join-Path $env:TDLIB_TEST_DIR 'feedback-bot.exe') ./cmd/feedback-bot
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item start.cmd,setup-proxy.cmd,README.md -Destination $env:TDLIB_TEST_DIR
+          $archive = "feedback-bot-$env:GITHUB_REF_NAME-windows-x64.zip"
+          Compress-Archive -Path "$env:TDLIB_TEST_DIR/*" -DestinationPath $archive
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $archive = "feedback-bot-$env:GITHUB_REF_NAME-windows-x64.zip"
+          gh release view $env:GITHUB_REF_NAME --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:GITHUB_REF_NAME $archive --repo $env:GITHUB_REPOSITORY --clobber
+          } else {
+            gh release create $env:GITHUB_REF_NAME $archive --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes
+          }

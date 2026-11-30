@@ -10,28 +10,26 @@ if errorlevel 1 goto failed
 goto configure
 
 :download
-echo Загружаю готовую сборку бота для Windows x64 с GitHub...
-rem Only install the executable from the matching, checksum-pinned release.
+echo Downloading the Windows x64 build from GitHub...
 powershell.exe -NoProfile -Command ^
-  "$ErrorActionPreference = 'Stop';" ^
-  "$url = 'https://github.com/J0es1ick/feedback_bot/releases/download/v1.0.0/feedback-bot-v1.0.0-windows-x64.zip';" ^
-  "$sha = '467b66ce56581c27ae4cc39f16be5a0b5bbc932ed91586d3d2395f4a08dd5e11';" ^
-  "$file = [IO.Path]::GetTempFileName(); $staged = Join-Path (Get-Location) ([IO.Path]::GetRandomFileName());" ^
-  "try {" ^
-  "  Invoke-WebRequest -UseBasicParsing -Uri $url -OutFile $file;" ^
-  "  $hash = [Security.Cryptography.SHA256]::Create(); $stream = [IO.File]::OpenRead($file);" ^
-  "  try { $actual = [BitConverter]::ToString($hash.ComputeHash($stream)).Replace('-','') } finally { $stream.Dispose(); $hash.Dispose() };" ^
-  "  if ($actual -ne $sha) { throw 'ZIP checksum mismatch' };" ^
+  "$ErrorActionPreference = 'Stop'; $tag = 'v1.1.0'; $name = 'feedback-bot-' + $tag + '-windows-x64.zip';" ^
+  "$r = Invoke-RestMethod -Uri ('https://api.github.com/repos/J0es1ick/feedback_bot/releases/tags/' + $tag);" ^
+  "$asset = $r.assets | Where-Object name -eq $name; if ($asset.digest -notmatch '^sha256:[0-9a-f]{64}$') { throw 'Release checksum unavailable' };" ^
+  "$file = [IO.Path]::GetTempFileName(); $stage = Join-Path (Get-Location) ([IO.Path]::GetRandomFileName());" ^
+  "try { Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $file;" ^
+  "  $hash = [Security.Cryptography.SHA256]::Create(); $s = [IO.File]::OpenRead($file);" ^
+  "  try { $actual = 'sha256:' + [BitConverter]::ToString($hash.ComputeHash($s)).Replace('-','') } finally { $s.Dispose(); $hash.Dispose() };" ^
+  "  if ($actual -ne $asset.digest) { throw 'ZIP checksum mismatch' };" ^
   "  Add-Type -AssemblyName System.IO.Compression.FileSystem; $zip = [IO.Compression.ZipFile]::OpenRead($file);" ^
-  "  try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('feedback-bot.exe'), $staged) } finally { $zip.Dispose() };" ^
-  "  [IO.File]::Move($staged, (Join-Path (Get-Location) 'feedback-bot.exe'));" ^
-  "} finally { [IO.File]::Delete($file); [IO.File]::Delete($staged) }"
+  "  try { [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('feedback-bot.exe'), $stage) } finally { $zip.Dispose() };" ^
+  "  [IO.File]::Move($stage, (Join-Path (Get-Location) 'feedback-bot.exe'))" ^
+  "} finally { [IO.File]::Delete($file); [IO.File]::Delete($stage) }"
 if not errorlevel 1 goto configure
-echo Если загрузка недоступна, скачайте Windows x64 ZIP на другом ПК:
-echo https://github.com/J0es1ick/feedback_bot/releases/latest
+echo Extract the matching Windows x64 release ZIP or build with Go.
 goto failed
 
 :configure
+if /i "%~1"=="-setup-proxy" goto setup_proxy
 if defined FEEDBACK_BOT_TOKEN goto launch
 if exist "bot.token" goto launch
 echo Получите токен для своего бота в Telegram у @BotFather. Введите его в этом окне.
@@ -40,6 +38,10 @@ if errorlevel 1 goto failed
 
 :launch
 ".\feedback-bot.exe"
+goto result
+:setup_proxy
+".\feedback-bot.exe" -setup-proxy
+:result
 if errorlevel 1 goto failed
 popd
 exit /b 0

@@ -1,2 +1,3 @@
 # Preserve CRLF in the Git blob so source ZIPs also work with Windows cmd.exe.
-/start.cmd -text
+/start.cmd -text whitespace=cr-at-eol
+/setup-proxy.cmd -text whitespace=cr-at-eol
